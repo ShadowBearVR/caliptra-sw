@@ -1054,7 +1054,9 @@ int rt_test_all_commands(const test_info *info)
     }
 
     // Increment PCR Reset Counter
-    struct caliptra_increment_pcr_reset_counter_req inc_pcr_rst_cntr_req = {};
+    struct caliptra_increment_pcr_reset_counter_req inc_pcr_rst_cntr_req = {
+        .index = 4,
+    };
 
     status = caliptra_increment_pcr_reset_counter(&inc_pcr_rst_cntr_req, false);
 

@@ -289,6 +289,30 @@ fn test_extend_pcr_cmd_reserved_range() {
 }
 
 #[test]
+fn test_increment_pcr_reset_counter_reserved_range() {
+    let mut model = run_rt_test(RuntimeTestArgs::default());
+
+    for pcr_id in [PcrId::PcrId0, PcrId::PcrId1, PcrId::PcrId2, PcrId::PcrId3] {
+        let mut cmd = MailboxReq::IncrementPcrResetCounter(IncrementPcrResetCounterReq {
+            hdr: MailboxReqHeader { chksum: 0 },
+            index: pcr_id.into(),
+        });
+        cmd.populate_chksum().unwrap();
+
+        let res = model.mailbox_execute(
+            u32::from(CommandId::INCREMENT_PCR_RESET_COUNTER),
+            cmd.as_bytes().unwrap(),
+        );
+        assert_eq!(
+            res,
+            Err(ModelError::MailboxCmdFailed(u32::from(
+                CaliptraError::RUNTIME_PCR_RESERVED
+            )))
+        );
+    }
+}
+
+#[test]
 fn test_extend_pcr31_from_pl0_for_mcu_soc_measurements() {
     let mut model = run_rt_test(RuntimeTestArgs::default());
     let extension_data = [0xa5; 48];

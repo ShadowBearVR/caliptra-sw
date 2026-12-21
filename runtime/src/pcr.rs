@@ -32,8 +32,14 @@ impl IncrementPcrResetCounterCmd {
         let index =
             u8::try_from(cmd.index).map_err(|_| CaliptraError::RUNTIME_MAILBOX_INVALID_PARAMS)?;
 
-        let pcr =
-            PcrId::try_from(index).map_err(|_| CaliptraError::RUNTIME_MAILBOX_INVALID_PARAMS)?;
+        let pcr = match PcrId::try_from(index)
+            .map_err(|_| CaliptraError::RUNTIME_MAILBOX_INVALID_PARAMS)?
+        {
+            PcrId::PcrId0 | PcrId::PcrId1 | PcrId::PcrId2 | PcrId::PcrId3 => {
+                return Err(CaliptraError::RUNTIME_PCR_RESERVED);
+            }
+            pcr_id => pcr_id,
+        };
 
         if !drivers
             .persistent_data

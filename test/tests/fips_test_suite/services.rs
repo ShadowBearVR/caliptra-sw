@@ -399,7 +399,7 @@ pub fn exec_get_taged_tci<T: HwModel>(hw: &mut T) {
 pub fn exec_incr_pcr_rst_counter<T: HwModel>(hw: &mut T) {
     let mut payload = MailboxReq::IncrementPcrResetCounter(IncrementPcrResetCounterReq {
         hdr: MailboxReqHeader { chksum: 0 },
-        index: 1,
+        index: 4,
     });
     payload.populate_chksum().unwrap();
 

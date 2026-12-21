@@ -710,10 +710,10 @@ fn test_pcr_reset_counter_persistence() {
 
     model.step_until_ready_for_runtime();
 
-    // Increment counter for PCR0 in order to change the pcr reset counter in persistent data
+    // Increment counter for PCR4 in order to change the pcr reset counter in persistent data
     let mut cmd = MailboxReq::IncrementPcrResetCounter(IncrementPcrResetCounterReq {
         hdr: MailboxReqHeader { chksum: 0 },
-        index: 0,
+        index: 4,
     });
     cmd.populate_chksum().unwrap();
     let _ = model
