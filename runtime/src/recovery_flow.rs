@@ -24,6 +24,7 @@ use crate::{
 };
 use caliptra_auth_man_types::AuthorizationManifest;
 use caliptra_cfi_derive::cfi_impl_fn;
+use caliptra_cfi_lib::{cfi_assert_eq, cfi_launder};
 use caliptra_common::{
     cprintln,
     mailbox_api::{AuthorizeAndStashReq, ImageHashSource},
@@ -241,14 +242,20 @@ impl RecoveryFlow {
             let dma = &drivers.dma;
             let dma_recovery = Self::dma_recovery(&drivers.soc_ifc, dma);
 
-            if auth_result != IMAGE_AUTHORIZED_VENDOR_OWNER
-                && auth_result != IMAGE_AUTHORIZED_OWNER_ONLY
-            {
-                return Err(RecoveryFailure::Authentication {
-                    error: CaliptraError::IMAGE_VERIFIER_ERR_RUNTIME_DIGEST_MISMATCH,
-                    recovery_reason:
-                        DmaRecovery::RECOVERY_REASON_MAIN_FIRMWARE_AUTHENTICATION_FAILURE,
-                });
+            match cfi_launder(auth_result) {
+                IMAGE_AUTHORIZED_VENDOR_OWNER => {
+                    cfi_assert_eq(auth_result, IMAGE_AUTHORIZED_VENDOR_OWNER);
+                }
+                IMAGE_AUTHORIZED_OWNER_ONLY => {
+                    cfi_assert_eq(auth_result, IMAGE_AUTHORIZED_OWNER_ONLY);
+                }
+                _ => {
+                    return Err(RecoveryFailure::Authentication {
+                        error: CaliptraError::IMAGE_VERIFIER_ERR_RUNTIME_DIGEST_MISMATCH,
+                        recovery_reason:
+                            DmaRecovery::RECOVERY_REASON_MAIN_FIRMWARE_AUTHENTICATION_FAILURE,
+                    });
+                }
             }
 
             // Check if firmware was loaded encrypted - if so, skip MCU activation
