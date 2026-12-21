@@ -20,6 +20,7 @@ use crate::Drivers;
 use crate::{manifest::find_metadata_entry_by_type, mutrefbytes};
 use caliptra_api::mailbox::{ActivateFirmwareFlags, AuthorizeAndStashReq, ImageHashSource};
 use caliptra_auth_man_types::ImageMetadataFlags;
+use caliptra_cfi_lib::{cfi_assert_eq, cfi_launder};
 use caliptra_common::mailbox_api::AuthManifestSource;
 use caliptra_common::mailbox_api::{ActivateFirmwareReq, ActivateFirmwareResp, MailboxRespHeader};
 use caliptra_drivers::dma::MCU_SRAM_OFFSET;
@@ -180,10 +181,12 @@ impl ActivateFirmwareCmd {
         // publish FW_EXEC_CTRL so MCI releases MCU from reset after MCU ROM
         // triggers its own warm reset.
         //
-        // Gated on two conditions that together prove the SRAM contents are
+        // Gated on three conditions that together prove the SRAM contents are
         // trusted and that no hitless update is in flight:
         //   * BootMode::EncryptedFirmware was set by ROM (cannot be forged
         //     from a mailbox client).
+        //   * mcu_firmware_loaded is still NotLoaded (rejects re-entry after a
+        //     failed hitless update cleared FW_EXEC_CTRL[MCU]).
         //   * FW_EXEC_CTRL[MCU] is currently 0 (MCU has not been activated
         //     yet — otherwise the caller is masquerading a real hitless
         //     update as an initial activation).
@@ -195,6 +198,12 @@ impl ActivateFirmwareCmd {
             }
             if drivers.persistent_data.get().rom.boot_mode != BootMode::EncryptedFirmware {
                 return Err(());
+            }
+            let mcu_status = drivers.persistent_data.get().fw.mcu_firmware_loaded;
+            if cfi_launder(mcu_status) != McuFwStatus::NotLoaded.into() {
+                return Err(());
+            } else {
+                cfi_assert_eq(mcu_status, McuFwStatus::NotLoaded.into());
             }
             if Self::is_bit_set(&go_bitmap, ActivateFirmwareReq::MCU_IMAGE_ID as usize) {
                 return Err(());

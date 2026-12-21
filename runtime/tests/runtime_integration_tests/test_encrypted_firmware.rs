@@ -58,7 +58,12 @@ pub(crate) fn read_recovery_register(
 }
 
 /// Encrypt data using AES-256-GCM, returning `ciphertext || 16-byte tag`.
-fn aes_gcm_encrypt(key: &[u8; 32], iv: &[u8; 12], aad: &[u8], plaintext: &[u8]) -> Vec<u8> {
+pub(crate) fn aes_gcm_encrypt(
+    key: &[u8; 32],
+    iv: &[u8; 12],
+    aad: &[u8],
+    plaintext: &[u8],
+) -> Vec<u8> {
     let key: &Key<aes_gcm::Aes256Gcm> = key.into();
     let mut cipher = aes_gcm::Aes256Gcm::new(key);
     let mut ciphertext = plaintext.to_vec();

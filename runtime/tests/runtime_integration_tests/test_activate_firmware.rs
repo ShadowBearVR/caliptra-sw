@@ -1,6 +1,7 @@
 // Licensed under the Apache-2.0 license
 use crate::common::{run_rt_test, RuntimeTestArgs};
 use crate::test_authorize_and_stash::set_auth_manifest;
+use crate::test_encrypted_firmware::aes_gcm_encrypt;
 use crate::test_set_auth_manifest::create_auth_manifest_with_metadata;
 use crate::test_set_owner_auth_manifest::{build_owner_manifest, send_set_owner_auth_manifest};
 use caliptra_api::mailbox::{ActivateFirmwareFlags, ActivateFirmwareReq};
@@ -12,7 +13,9 @@ use caliptra_common::mailbox_api::{
     AuthManifestSource, AuthorizeAndStashReq, AuthorizeAndStashResp, CommandId, GetTaggedTciReq,
     GetTaggedTciResp, ImageHashSource, MailboxReq, MailboxReqHeader, TagTciReq,
 };
-use caliptra_hw_model::{DefaultHwModel, HwModel, InitParams, ModelError};
+use caliptra_hw_model::{
+    DefaultHwModel, HwModel, InitParams, ModelError, MCU_TEST_AES_KEY, MCU_TEST_IV,
+};
 use caliptra_kat::CaliptraError;
 use caliptra_runtime::IMAGE_AUTHORIZED;
 use sha2::{Digest, Sha384};
@@ -805,6 +808,82 @@ fn test_activate_firmware_initial_activate_without_mcu_bit_rejected() {
     activate_cmd.populate_chksum().unwrap();
 
     assert!(send_activate_firmware_cmd(&mut model, activate_cmd, false).is_err());
+}
+
+/// After an encrypted boot, a failed hitless update clears FW_EXEC_CTRL[MCU]
+/// while leaving boot_mode as EncryptedFirmware and mcu_firmware_loaded as
+/// HitlessUpdateStarted. A follow-up INITIAL_ACTIVATE must be rejected.
+#[cfg_attr(any(feature = "verilator", feature = "fpga_realtime"), ignore)]
+#[test]
+fn test_activate_firmware_initial_activate_after_failed_update() {
+    let plaintext = vec![0x37u8; MCU_FW_SIZE - 16];
+    let mcu_image = Image {
+        fw_id: MCU_FW_ID_1,
+        staging_offset: MCU_STAGING_OFFSET,
+        load_offset: MCU_LOAD_OFFSET,
+        contents: aes_gcm_encrypt(&MCU_TEST_AES_KEY, &MCU_TEST_IV, &[], &plaintext),
+        exec_bit: 2,
+    };
+
+    let mut model = load_and_authorize_fw_with_args(
+        &[mcu_image],
+        RuntimeTestArgs {
+            encrypted_boot: true,
+            ..Default::default()
+        },
+    );
+    assert_ne!(
+        model.soc_ifc().ss_generic_fw_exec_ctrl().at(0).read() & (1 << 2),
+        0
+    );
+
+    // Tamper with the staged image so the hitless update fails authorization.
+    model
+        .write_payload_to_ss_staging_area(&[0x75u8; 4], MCU_STAGING_OFFSET)
+        .unwrap();
+
+    let mut fw_ids = [0u32; 128];
+    fw_ids[0] = MCU_FW_ID_1;
+    let mut update_cmd = MailboxReq::ActivateFirmware(ActivateFirmwareReq {
+        hdr: MailboxReqHeader { chksum: 0 },
+        fw_id_count: 1,
+        mcu_fw_image_size: MCU_FW_SIZE as u32,
+        fw_ids,
+        flags: 0,
+    });
+    update_cmd.populate_chksum().unwrap();
+
+    assert_eq!(
+        send_activate_firmware_cmd(&mut model, update_cmd, true),
+        Err(ModelError::MailboxCmdFailed(
+            CaliptraError::IMAGE_VERIFIER_ACTIVATION_FAILED.into()
+        ))
+    );
+    assert_eq!(
+        model.soc_ifc().ss_generic_fw_exec_ctrl().at(0).read() & (1 << 2),
+        0
+    );
+
+    // INITIAL_ACTIVATE must not re-enable FW_EXEC_CTRL[MCU] for unverified FW.
+    let mut initial_cmd = MailboxReq::ActivateFirmware(ActivateFirmwareReq {
+        hdr: MailboxReqHeader { chksum: 0 },
+        fw_id_count: 1,
+        mcu_fw_image_size: MCU_FW_SIZE as u32,
+        fw_ids,
+        flags: ActivateFirmwareFlags::INITIAL_ACTIVATE.bits(),
+    });
+    initial_cmd.populate_chksum().unwrap();
+
+    assert_eq!(
+        send_activate_firmware_cmd(&mut model, initial_cmd, false),
+        Err(ModelError::MailboxCmdFailed(
+            CaliptraError::IMAGE_VERIFIER_ACTIVATION_FAILED.into()
+        ))
+    );
+    assert_eq!(
+        model.soc_ifc().ss_generic_fw_exec_ctrl().at(0).read() & (1 << 2),
+        0
+    );
 }
 
 #[cfg_attr(any(feature = "fpga_realtime", feature = "fpga_subsystem"), ignore)]
