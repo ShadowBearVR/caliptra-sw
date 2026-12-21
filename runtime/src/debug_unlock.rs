@@ -13,7 +13,9 @@ Abstract:
 --*/
 
 use crate::mutrefbytes;
-use caliptra_cfi_lib::{cfi_assert_eq, cfi_assert_ne, cfi_launder, CfiCounter};
+use caliptra_cfi_lib::{
+    cfi_assert, cfi_assert_bool, cfi_assert_eq, cfi_assert_ne, cfi_launder, CfiCounter,
+};
 use caliptra_common::{
     debug_unlock::PROD_DBG_UNLOCK_VALID,
     mailbox_api::{
@@ -57,12 +59,16 @@ impl ProductionDebugUnlock {
         cmd_bytes: &[u8],
         resp: &mut [u8],
     ) -> CaliptraResult<usize> {
-        if !soc_ifc.subsystem_mode() {
+        if !cfi_launder(soc_ifc.subsystem_mode()) {
             return Err(CaliptraError::SS_DBG_UNLOCK_REQ_IN_PASSIVE_MODE);
+        } else {
+            cfi_assert!(soc_ifc.subsystem_mode());
         }
 
-        if !soc_ifc.ss_debug_unlock_req()? {
+        if !cfi_launder(soc_ifc.ss_debug_unlock_req()?) {
             Err(CaliptraError::SS_DBG_UNLOCK_REQ_BIT_NOT_SET)?;
+        } else {
+            cfi_assert!(soc_ifc.ss_debug_unlock_req()?);
         }
 
         // Parse the request
@@ -70,8 +76,10 @@ impl ProductionDebugUnlock {
             .map_err(|_| CaliptraError::RUNTIME_MAILBOX_API_REQUEST_DATA_LEN_TOO_LARGE)?;
 
         // Check if the device is in Production lifecycle
-        if soc_ifc.lifecycle() != Lifecycle::Production {
+        if cfi_launder(soc_ifc.lifecycle() as u32) != Lifecycle::Production as u32 {
             return Err(CaliptraError::RUNTIME_DEBUG_UNLOCK_INVALID_LIFECYCLE);
+        } else {
+            cfi_assert_eq(soc_ifc.lifecycle() as u32, Lifecycle::Production as u32);
         }
 
         // Set debug unlock in progress
@@ -112,8 +120,10 @@ impl ProductionDebugUnlock {
         dma: &mut caliptra_drivers::Dma,
         cmd_bytes: &[u8],
     ) -> CaliptraResult<usize> {
-        if !soc_ifc.subsystem_mode() {
+        if !cfi_launder(soc_ifc.subsystem_mode()) {
             return Err(CaliptraError::SS_DBG_UNLOCK_REQ_IN_PASSIVE_MODE);
+        } else {
+            cfi_assert!(soc_ifc.subsystem_mode());
         }
 
         // Parse the token
@@ -124,8 +134,10 @@ impl ProductionDebugUnlock {
         CfiCounter::delay();
 
         // Check if the device is in Production lifecycle
-        if soc_ifc.lifecycle() != Lifecycle::Production {
+        if cfi_launder(soc_ifc.lifecycle() as u32) != Lifecycle::Production as u32 {
             return Err(CaliptraError::RUNTIME_DEBUG_UNLOCK_INVALID_LIFECYCLE);
+        } else {
+            cfi_assert_eq(soc_ifc.lifecycle() as u32, Lifecycle::Production as u32);
         }
 
         // Get the stored challenge and request
