@@ -12,8 +12,8 @@ use caliptra_common::keyids::ocp_lock::{
 use caliptra_drivers::{
     cmac_kdf, hmac_kdf,
     hpke::{
-        aead::Aes256GCM, suites::HpkeCipherSuite, EncryptionContext, HpkeContext, HpkeContextIter,
-        HpkeHandle, Receiver,
+        aead::Aes256GCM, suites::HpkeCipherSuite, EncryptionContext, HpkeContext, HpkeHandle,
+        Receiver,
     },
     preconditioned_aes::{preconditioned_aes_decrypt, preconditioned_aes_encrypt},
     sha2_512_384::Sha2DigestOpTrait,
@@ -1037,8 +1037,8 @@ pub struct OcpLockContext {
     /// `intermediate_secret` has a value.
     intermediate_secret: Option<IntermediateMekSecret>,
 
-    /// Manages HPKE Operations
-    hpke_context: HpkeContext,
+    /// Manages HPKE Operations (cleared to `None` on FIPS zeroize).
+    hpke_context: Option<HpkeContext>,
 }
 
 impl OcpLockContext {
@@ -1049,7 +1049,7 @@ impl OcpLockContext {
             available,
             intermediate_secret: None,
             hek_available,
-            hpke_context: HpkeContext::new(trng)?,
+            hpke_context: Some(HpkeContext::new(trng)?),
         })
     }
 
@@ -1127,9 +1127,23 @@ impl OcpLockContext {
         Ok(checksum)
     }
 
+    /// Drops the in-memory HPKE context (triggering `ZeroizeOnDrop`) and state.
+    pub fn zeroize(&mut self) {
+        self.available = false;
+        self.hek_available = false;
+        self.intermediate_secret = None;
+        self.hpke_context = None;
+    }
+
+    fn hpke_context_mut(&mut self) -> CaliptraResult<&mut HpkeContext> {
+        self.hpke_context
+            .as_mut()
+            .ok_or(CaliptraError::RUNTIME_OCP_LOCK_UNSUPPORTED_COMMAND)
+    }
+
     /// Returns an iterator over the available HPKE handles.
-    pub fn iterate_hpke_handles(&self) -> HpkeContextIter<'_> {
-        self.hpke_context.iter()
+    pub fn iterate_hpke_handles(&self) -> impl Iterator<Item = (HpkeHandle, HpkeCipherSuite)> + '_ {
+        self.hpke_context.iter().flat_map(|ctx| ctx.iter())
     }
 
     /// Rotates an HPKE key
@@ -1140,7 +1154,7 @@ impl OcpLockContext {
         trng: &mut Trng,
         handle: &HpkeHandle,
     ) -> CaliptraResult<HpkeHandle> {
-        self.hpke_context.rotate(trng, handle)
+        self.hpke_context_mut()?.rotate(trng, handle)
     }
 
     /// Generate an MEK
@@ -1202,12 +1216,12 @@ impl OcpLockContext {
         tag: &[u8; 16],
         ct: &[u8; AccessKey::<Current>::KEY_LEN],
     ) -> CaliptraResult<AccessKey<Current>> {
-        self.hpke_context.validate_handle(hpke_handle)?;
-        self.hpke_context
-            .decap(sha, abr, ecc, hmac, trng, hpke_handle, enc, info)
+        let hpke = self.hpke_context_mut()?;
+        hpke.validate_handle(hpke_handle)?;
+        hpke.decap(sha, abr, ecc, hmac, trng, hpke_handle, enc, info)
             .and_then(|mut ctx| AccessKey::<Current>::from_ciphertext(aes, trng, &mut ctx, tag, ct))
             .map_err(|_| {
-                if let Err(e) = self.hpke_context.rotate(trng, hpke_handle) {
+                if let Err(e) = hpke.rotate(trng, hpke_handle) {
                     caliptra_common::handle_fatal_error(e.into());
                 }
                 CaliptraError::RUNTIME_OCP_LOCK_HPKE_KEYS_ROTATED_DUE_TO_ERROR
@@ -1230,9 +1244,9 @@ impl OcpLockContext {
         current: &EncryptedAccessKey<Current>,
         new: &EncryptedAccessKey<New>,
     ) -> CaliptraResult<(AccessKey<Current>, AccessKey<New>)> {
-        self.hpke_context.validate_handle(hpke_handle)?;
-        self.hpke_context
-            .decap(sha, abr, ecc, hmac, trng, hpke_handle, enc, info)
+        let hpke = self.hpke_context_mut()?;
+        hpke.validate_handle(hpke_handle)?;
+        hpke.decap(sha, abr, ecc, hmac, trng, hpke_handle, enc, info)
             .and_then(|mut ctx| {
                 let current = AccessKey::<Current>::from_ciphertext(
                     aes,
@@ -1251,7 +1265,7 @@ impl OcpLockContext {
                 Ok((current, new))
             })
             .map_err(|_| {
-                if let Err(e) = self.hpke_context.rotate(trng, hpke_handle) {
+                if let Err(e) = hpke.rotate(trng, hpke_handle) {
                     caliptra_common::handle_fatal_error(e.into());
                 }
                 CaliptraError::RUNTIME_OCP_LOCK_HPKE_KEYS_ROTATED_DUE_TO_ERROR
@@ -1449,7 +1463,7 @@ impl OcpLockContext {
         hpke_handle: &HpkeHandle,
         pub_out: &mut [u8],
     ) -> CaliptraResult<usize> {
-        self.hpke_context
+        self.hpke_context_mut()?
             .get_pub_key(sha, abr, ecc, trng, hmac, hpke_handle, pub_out)
     }
 
@@ -1458,7 +1472,7 @@ impl OcpLockContext {
         &mut self,
         hpke_handle: &HpkeHandle,
     ) -> CaliptraResult<HpkeCipherSuite> {
-        self.hpke_context.get_cipher_suite(hpke_handle)
+        self.hpke_context_mut()?.get_cipher_suite(hpke_handle)
     }
 
     /// Load an MEK

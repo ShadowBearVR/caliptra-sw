@@ -125,6 +125,8 @@ impl FipsModule {
             )
         };
 
+        env.cryptographic_mailbox.zeroize();
+        env.ocp_lock_context.zeroize();
         env.persistent_data.get_mut().zeroize();
 
         trng_zeroize_result?;

@@ -106,6 +106,18 @@ impl CmStorage {
         }
     }
 
+    /// Zeroize the in-memory storage keys, IV counters, and usage counters.
+    pub fn zeroize(&mut self) {
+        self.initialized = false;
+        self.counters.clear();
+        self.kek_next_iv.zeroize();
+        self.kek.0.zeroize();
+        self.kek.1.zeroize();
+        self.context_next_iv.zeroize();
+        self.context_key.0.zeroize();
+        self.context_key.1.zeroize();
+    }
+
     /// Initialize the cryptographic mailbox storage key and IV.
     /// This is done after the TRNG is initialized and CFI is configured.
     pub fn init(&mut self, pdata: &PersistentDataAccessor, trng: &mut Trng) -> CaliptraResult<()> {
