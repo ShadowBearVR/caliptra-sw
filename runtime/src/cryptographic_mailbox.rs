@@ -2662,8 +2662,10 @@ impl Commands {
             .map_err(|_| CaliptraError::RUNTIME_INTERNAL)?;
 
         let key_usage: CmKeyUsage = cmd.key_usage.into();
-        if key_usage == CmKeyUsage::Reserved {
-            return Err(CaliptraError::RUNTIME_MAILBOX_INVALID_PARAMS)?;
+        match key_usage {
+            CmKeyUsage::Aes | CmKeyUsage::Hmac => (),
+            CmKeyUsage::Reserved => return Err(CaliptraError::RUNTIME_MAILBOX_INVALID_PARAMS),
+            _ => return Err(CaliptraError::RUNTIME_CMB_INVALID_KEY_USAGE_AND_SIZE),
         }
 
         let encaps_key: LEArray4x392 = (&cmd.encaps_key).into();
@@ -2721,8 +2723,10 @@ impl Commands {
             .map_err(|_| CaliptraError::RUNTIME_INTERNAL)?;
 
         let key_usage: CmKeyUsage = cmd.key_usage.into();
-        if key_usage == CmKeyUsage::Reserved {
-            return Err(CaliptraError::RUNTIME_MAILBOX_INVALID_PARAMS)?;
+        match key_usage {
+            CmKeyUsage::Aes | CmKeyUsage::Hmac => (),
+            CmKeyUsage::Reserved => return Err(CaliptraError::RUNTIME_MAILBOX_INVALID_PARAMS),
+            _ => return Err(CaliptraError::RUNTIME_CMB_INVALID_KEY_USAGE_AND_SIZE),
         }
 
         let (mut seed_d, mut seed_z) = Self::decrypt_mlkem_seeds(drivers, &cmd.cmk)?;

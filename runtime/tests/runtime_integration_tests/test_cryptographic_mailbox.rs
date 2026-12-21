@@ -5630,6 +5630,38 @@ fn test_mlkem_wrong_key_usage() {
         caliptra_drivers::CaliptraError::RUNTIME_MAILBOX_INVALID_PARAMS,
         err,
     );
+
+    // Reject asymmetric output usages for 32-byte ML-KEM shared secrets
+    for bad_usage in [CmKeyUsage::Ecdsa, CmKeyUsage::Mldsa, CmKeyUsage::Mlkem] {
+        let mut encaps_req = MailboxReq::CmMlkemEncapsulate(CmMlkemEncapsulateReq {
+            key_usage: bad_usage.into(),
+            ..Default::default()
+        });
+        encaps_req.populate_chksum().unwrap();
+        let err = model
+            .mailbox_execute(encaps_req.cmd_code().into(), encaps_req.as_bytes().unwrap())
+            .expect_err("Should reject asymmetric usage in encapsulate");
+        assert_error(
+            &mut model,
+            caliptra_drivers::CaliptraError::RUNTIME_CMB_INVALID_KEY_USAGE_AND_SIZE,
+            err,
+        );
+
+        let mut decaps_req = MailboxReq::CmMlkemDecapsulate(CmMlkemDecapsulateReq {
+            key_usage: bad_usage.into(),
+            cmk: cmk.clone(),
+            ..Default::default()
+        });
+        decaps_req.populate_chksum().unwrap();
+        let err = model
+            .mailbox_execute(decaps_req.cmd_code().into(), decaps_req.as_bytes().unwrap())
+            .expect_err("Should reject asymmetric usage in decapsulate");
+        assert_error(
+            &mut model,
+            caliptra_drivers::CaliptraError::RUNTIME_CMB_INVALID_KEY_USAGE_AND_SIZE,
+            err,
+        );
+    }
 }
 
 #[test]
