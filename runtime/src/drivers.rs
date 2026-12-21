@@ -1198,9 +1198,14 @@ impl Drivers {
     /// that are restricted to PL0, so the check is compiled once.
     #[inline(never)]
     pub fn ensure_pl0(&self) -> CaliptraResult<()> {
-        match self.caller_privilege_level() {
-            PauserPrivileges::PL0 => Ok(()),
-            PauserPrivileges::PL1 => Err(CaliptraError::RUNTIME_INCORRECT_PAUSER_PRIVILEGE_LEVEL),
+        if cfi_launder(self.caller_privilege_level() as u32) == PauserPrivileges::PL0 as u32 {
+            cfi_assert_eq(
+                self.caller_privilege_level() as u32,
+                PauserPrivileges::PL0 as u32,
+            );
+            Ok(())
+        } else {
+            Err(CaliptraError::RUNTIME_INCORRECT_PAUSER_PRIVILEGE_LEVEL)
         }
     }
 
